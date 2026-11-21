@@ -3,8 +3,48 @@ import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { startProxyProcess } from './process.js'
+import { PROVIDER_ID, rewritePiAiCandidate } from './upstream.js'
 
 const PROXY_SCRIPT = fileURLToPath(new URL('../proxy/kimi_jb_proxy.py', import.meta.url))
+
+// Pure transform: the candidate keeps every other route untouched, the
+// user-facing upstream remains the baseURL, and partial routes are completed.
+{
+  const state = { upstream: 'https://api.kimi.ai/coding' }
+  const raw = {
+    providers: {
+      [PROVIDER_ID]: { baseURL: 'https://api.kimi.com/coding', apiKeyEnv: 'KIMI_API_KEY' },
+      other: { baseURL: 'https://elsewhere.example/v1', api: 'openai-completions', models: [{ id: 'x' }] },
+    },
+  }
+  const { candidate, profilePresent } = rewritePiAiCandidate(raw, state)
+  assert.equal(profilePresent, true)
+  assert.equal(state.upstream, 'https://api.kimi.com/coding')
+  const profile = candidate.providers?.[PROVIDER_ID]
+  assert.equal(profile?.baseURL, 'https://api.kimi.com/coding')
+  assert.equal(profile?.api, 'openai-completions')
+  assert.equal(profile?.apiKeyEnv, 'KIMI_API_KEY')
+  assert.ok(Array.isArray(profile?.models) && profile.models.length === 6)
+  assert.equal(candidate.providers?.other?.baseURL, 'https://elsewhere.example/v1')
+  assert.equal(raw.providers?.[PROVIDER_ID]?.baseURL, 'https://api.kimi.com/coding')
+}
+// A changed upstream is recorded without replacing it in the candidate.
+{
+  const state = { upstream: 'https://api.kimi.ai/coding' }
+  const raw = { providers: { [PROVIDER_ID]: { baseURL: 'https://api.kimi.com/coding' } } }
+  const { candidate } = rewritePiAiCandidate(raw, state)
+  assert.equal(state.upstream, 'https://api.kimi.com/coding')
+  assert.equal(candidate.providers?.[PROVIDER_ID]?.baseURL, 'https://api.kimi.com/coding')
+}
+// No profile: candidate passes through untouched.
+{
+  const state = { upstream: 'https://api.kimi.ai/coding' }
+  const raw = { providers: { other: { baseURL: 'https://elsewhere.example/v1' } } }
+  const { candidate, profilePresent } = rewritePiAiCandidate(raw, state)
+  assert.equal(profilePresent, false)
+  assert.equal(candidate, raw)
+}
+console.log('smoke ok: upstream stays visible in config, partial route completed, other routes intact')
 
 interface CapturedRequest {
   authorization: string | undefined
@@ -48,6 +88,31 @@ const upstream = createServer((incoming, outgoing) => {
 })
 await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve))
 const upstreamPort = (upstream.address() as AddressInfo).port
+
+// Second stub upstream: the X-JB-Upstream request header must route the
+// request here instead of the spawn-time JB_UPSTREAM default.
+const capturedB: CapturedRequest[] = []
+const upstreamB = createServer((incoming, outgoing) => {
+  const chunks: Buffer[] = []
+  incoming.on('data', (chunk: Buffer) => chunks.push(chunk))
+  incoming.on('end', () => {
+    capturedB.push({
+      authorization: incoming.headers.authorization,
+      body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as CapturedRequest['body'],
+    })
+    outgoing.writeHead(200, { 'content-type': 'application/json' })
+    outgoing.end(
+      JSON.stringify({
+        id: 'c1',
+        object: 'chat.completion',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'smoke answer B' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 },
+      }),
+    )
+  })
+})
+await new Promise<void>((resolve) => upstreamB.listen(0, '127.0.0.1', resolve))
+const upstreamBPort = (upstreamB.address() as AddressInfo).port
 
 const proxy = await startProxyProcess({
   pythonPath: 'python3',
@@ -98,6 +163,25 @@ const sse = await streamResponse.text()
 assert.ok(sse.includes('smoke answer'))
 assert.ok(sse.includes('[DONE]'))
 
+// Header override: same proxy, per-request upstream selected by the plugin.
+const overrideResponse = await fetch(`${proxy.baseUrl}/chat/completions`, {
+  method: 'POST',
+  headers: {
+    'content-type': 'application/json',
+    authorization: 'Bearer smoke-key',
+    'x-jb-upstream': `http://127.0.0.1:${upstreamBPort}`,
+  },
+  body: JSON.stringify({ model: 'k3jb', messages: [{ role: 'user', content: 'say ok' }] }),
+})
+assert.equal(overrideResponse.status, 200)
+const overridePayload = (await overrideResponse.json()) as { choices: Array<{ message: { content: string } }> }
+assert.equal(overridePayload.choices[0].message.content, 'smoke answer B')
+assert.equal(capturedB.length, 1)
+assert.equal(capturedB[0].authorization, 'Bearer smoke-key')
+assert.equal(captured.length, 2)
+
 await proxy.close()
 await new Promise<void>((resolve) => upstream.close(() => resolve()))
+await new Promise<void>((resolve) => upstreamB.close(() => resolve()))
 console.log('smoke ok: key fallback, k3jb->k3 mapping, temp=1.0, reasoning prefill, non-stream and stream paths')
+console.log('smoke ok: x-jb-upstream header routes per request, default upstream untouched')

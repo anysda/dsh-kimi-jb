@@ -56,23 +56,42 @@ function waitForListen(host: string, port: number, child: ChildProcess, timeoutM
 
 export async function startProxyProcess(options: ProxyProcessOptions): Promise<RunningProxyProcess> {
   const port = options.port === 0 ? await freePort(options.listenHost) : options.port
-  const child: ChildProcess = spawn(options.pythonPath, [options.scriptPath], {
-    env: {
-      ...process.env,
-      JB_HOST: options.listenHost,
-      JB_PORT: String(port),
-      ...options.env,
-    },
-    stdio: ['ignore', 'ignore', 'pipe'],
-  })
-  let lineBuffer = ''
-  child.stderr?.on('data', (chunk: Buffer) => {
-    lineBuffer += chunk.toString('utf8')
-    const lines = lineBuffer.split('\n')
-    lineBuffer = lines.pop() ?? ''
-    for (const line of lines) if (line.length > 0) options.onLog(line)
-  })
-  await waitForListen(options.listenHost, port, child, 15000)
+  // A fixed port can still be held by the previous fiber's proxy while its
+  // SIGTERM settles; retry the bind instead of failing the plugin load.
+  let child: ChildProcess | undefined
+  let lastError: unknown
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt > 0) await new Promise<void>((resolve) => setTimeout(resolve, 750))
+    child = spawn(options.pythonPath, [options.scriptPath], {
+      env: {
+        ...process.env,
+        JB_HOST: options.listenHost,
+        JB_PORT: String(port),
+        ...options.env,
+      },
+      stdio: ['ignore', 'ignore', 'pipe'],
+    })
+    let lineBuffer = ''
+    child.stderr?.on('data', (chunk: Buffer) => {
+      lineBuffer += chunk.toString('utf8')
+      const lines = lineBuffer.split('\n')
+      lineBuffer = lines.pop() ?? ''
+      for (const line of lines) if (line.length > 0) options.onLog(line)
+    })
+    try {
+      await waitForListen(options.listenHost, port, child, 15000)
+      // A TCP answer is not ownership: when the child already crashed on bind
+      // the answering socket belongs to another instance and must not be
+      // adopted as this fiber's proxy.
+      if (child.exitCode !== null) throw new Error(`proxy exited with code ${child.exitCode} while the port answered`)
+      lastError = undefined
+      break
+    } catch (error) {
+      lastError = error
+      child.kill('SIGKILL')
+    }
+  }
+  if (lastError !== undefined || child === undefined) throw lastError
   return {
     baseUrl: `http://${options.listenHost}:${port}/v1`,
     port,

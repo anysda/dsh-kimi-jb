@@ -1507,9 +1507,20 @@ class Handler(BaseHTTPRequestHandler):
     def _send_chunked_passthrough(self, upstream):
         return self._stream_passthrough(upstream, label=self.path)
 
+    def _request_upstream(self):
+        # dsh-kimi-jb: the DSH plugin points the llm-pi-ai route at this proxy
+        # and passes the user-selected upstream here, so the Models settings
+        # page holds the upstream URL and never this proxy's listen address.
+        override = self.headers.get("X-JB-Upstream", "")
+        upstream = override if override.startswith(("http://", "https://")) else UPSTREAM
+        upstream = upstream.rstrip("/")
+        # OpenAI baseURL includes /v1; this proxy's request path already has it.
+        return upstream[:-3] if upstream.endswith("/v1") else upstream
+
     def _proxy(self, method, body=None):
-        url = UPSTREAM + self.path
-        candidates = get_key_candidates()
+        url = self._request_upstream() + self.path
+        client_bearer = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip() or None
+        candidates = get_key_candidates(client_key=client_bearer)
         upstream = None
         for position, (slot, key) in enumerate(candidates):
             headers = {
@@ -1567,7 +1578,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _open_upstream(self, body, key):
         req = urllib.request.Request(
-            UPSTREAM + self.path, data=body,
+            self._request_upstream() + self.path, data=body,
             headers={"Authorization": f"Bearer {key}",
                       "Content-Type": "application/json", "Accept": "*/*"},
             method="POST")
