@@ -1,0 +1,7 @@
+# Bundle patch for dsh-kimi-jb: mounts the kimi-jb plugin (local UA-rewriting
+# relay to Kimi For Coding) into profiles that already compose the dsh base.
+# On start the plugin registers the kimi-jb provider route on the llm-pi-ai
+# entry through the config editor; the Kimi API key is stored as the
+# KIMI_API_KEY credential by the Models settings page.
+- id: kimi-jb
+  name: dsh-kimi-jb
