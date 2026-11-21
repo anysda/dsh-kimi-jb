@@ -1,7 +1,10 @@
-# Bundle patch for dsh-kimi-jb: mounts the kimi-jb plugin (local UA-rewriting
-# relay to Kimi For Coding) into profiles that already compose the dsh base.
-# On start the plugin registers the kimi-jb provider route on the llm-pi-ai
-# entry through the config editor; the Kimi API key is stored as the
-# KIMI_API_KEY credential by the Models settings page.
-- id: kimi-jb
-  name: dsh-kimi-jb
+# Bundle patch for dsh-kimi-jb: inserts the kimi-jb plugin row into profiles
+# composing the dsh base. On start the plugin spawns proxy/kimi_jb_proxy.py
+# (the reasoning-prefill jailbreak middleware) on a free loopback port and
+# registers the kimi-jb provider route on the llm-pi-ai entry through the
+# config editor. The Kimi API key is stored as the KIMI_API_KEY credential
+# by the Models settings page and reaches the proxy both as its spawn-time
+# KIMI_REAL_KEY and per-request as the client bearer.
+- insert:
+    - id: kimi-jb
+      name: dsh-kimi-jb

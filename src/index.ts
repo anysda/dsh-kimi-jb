@@ -64,12 +64,25 @@ export function apply(ctx: Context, config: PluginConfig) {
 
     try {
       const loader = ctx.get('loader')
-      const entry =
+      const candidates =
         loader === undefined
-          ? undefined
-          : [...loader.entries()].find((candidate) => candidate.options.id === LLM_ENTRY_ID)
+          ? []
+          : [...loader.entries()].filter(
+              (candidate) =>
+                (candidate as { parent?: { tree?: { ctx?: { fiber?: { entry?: { id?: string } } } } } })
+                  .parent?.tree?.ctx?.fiber?.entry?.id === 'include',
+            )
+      const counts = new Map<string, number>()
+      for (const candidate of candidates) counts.set(candidate.options.id, (counts.get(candidate.options.id) ?? 0) + 1)
+      const entry = candidates.find(
+        (candidate) => candidate.options.id === LLM_ENTRY_ID && counts.get(candidate.options.id) === 1,
+      )
       if (entry === undefined) {
-        ctx.logger.warn('kimi-jb: %s entry not found; the kimi-jb provider route was not registered', LLM_ENTRY_ID)
+        ctx.logger.warn(
+          'kimi-jb: %s entry not found among %d editable entries; the kimi-jb provider route was not registered',
+          LLM_ENTRY_ID,
+          candidates.length,
+        )
       } else {
         await ctx.configEditor.edit(entry, (current, inherited) => {
           const merged = { ...inherited, ...current }
@@ -85,7 +98,10 @@ export function apply(ctx: Context, config: PluginConfig) {
         ctx.logger.info('kimi-jb: provider route "%s" registered on %s', config.providerKey, LLM_ENTRY_ID)
       }
     } catch (error) {
-      ctx.logger.warn('kimi-jb: provider route registration failed: %s', error instanceof Error ? error.message : String(error))
+      ctx.logger.warn(
+        'kimi-jb: provider route registration failed: %s',
+        error instanceof Error ? (error.stack ?? error.message) : String(error),
+      )
     }
 
     return () => void proxy.close()
