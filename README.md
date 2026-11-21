@@ -3,7 +3,7 @@
 A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin
 bundle that adds a **`kimi-jb`** provider to the Models settings: a local
 OpenAI-compatible relay (**kimi-jb-proxy**) to
-[Kimi For Coding](https://api.kimi.com/coding/v1) (Kimi K3 models) plus the
+[Kimi For Coding](https://api.kimi.ai/coding/v1) (Kimi K3 models) plus the
 wiring that registers it in `dsh-llm-pi-ai`. After installation you only paste
 your Kimi API key into the provider's credential field.
 
@@ -46,7 +46,7 @@ All fields are optional and editable through the plugin's settings form:
 |---|---|---|
 | `listenHost` | `127.0.0.1` | Relay bind address |
 | `port` | `0` | Relay port; `0` picks a free one |
-| `upstreamUrl` | `https://api.kimi.com/coding/v1` | Upstream API base |
+| `upstreamUrl` | `https://api.kimi.ai/coding/v1` | Upstream API base (international; `.com` is the China region) |
 | `userAgent` | `claude-cli/2.0.76 (external, cli)` | Identity sent upstream |
 | `extraHeaders` | `{}` | Extra headers added to upstream requests |
 | `providerKey` | `kimi-jb` | Provider route key in llm-pi-ai |

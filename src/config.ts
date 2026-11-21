@@ -1,6 +1,7 @@
 import z from '@deepseek-ai/schemastery'
 
-export const DEFAULT_UPSTREAM_URL = 'https://api.kimi.com/coding/v1'
+// International Kimi endpoint; api.kimi.com is the China region.
+export const DEFAULT_UPSTREAM_URL = 'https://api.kimi.ai/coding/v1'
 // Kimi For Coding rejects agents outside its client whitelist with HTTP 403;
 // this is the whitelisted agent identity the relay presents upstream.
 export const DEFAULT_USER_AGENT = 'claude-cli/2.0.76 (external, cli)'
