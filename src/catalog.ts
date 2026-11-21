@@ -5,16 +5,10 @@ export interface ModelEntry {
   maxTokens: number
 }
 
-// Mirrored from the pi-ai kimi-coding catalog; a hand-declared llm-pi-ai
-// route must name its models explicitly.
-export const K3_MODELS: ModelEntry[] = [
-  { id: 'k3', name: 'Kimi K3', contextWindow: 1048576, maxTokens: 131072 },
-  { id: 'k3-256k', name: 'Kimi K3-256K', contextWindow: 262144, maxTokens: 131072 },
-  { id: 'k3.1-pro', name: 'Kimi K3.1 Pro', contextWindow: 1048576, maxTokens: 131072 },
-  {
-    id: 'k3.1-pro-highspeed',
-    name: 'Kimi K3.1 Pro Highspeed',
-    contextWindow: 1048576,
-    maxTokens: 131072,
-  },
+// Client-facing model ids of kimi_jb_proxy (MODEL_MAP: k3jb -> k3,
+// k3jb-256k -> k3-256k). maxTokens follows the proxy's JB_MAX_TOKENS cap
+// (16384) — the proxy clamps larger budgets anyway.
+export const JB_MODELS: ModelEntry[] = [
+  { id: 'k3jb', name: 'Kimi K3 JB', contextWindow: 1048576, maxTokens: 16384 },
+  { id: 'k3jb-256k', name: 'Kimi K3-256K JB', contextWindow: 262144, maxTokens: 16384 },
 ]

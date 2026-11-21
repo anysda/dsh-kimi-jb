@@ -1,6 +1,6 @@
 {
   "name": "dsh-kimi-jb",
-  "description": "DSH bundle adding the kimi-jb provider: a local K3 jailbreak relay (kimi-jb-proxy) to Kimi For Coding, wired into dsh-llm-pi-ai",
+  "description": "DSH bundle adding the kimi-jb provider: runs the kimi_jb_proxy jailbreak middleware (reasoning prefill, refusal guard, preserved thinking) as a local service and wires it into dsh-llm-pi-ai",
   "version": "0.1.0",
   "license": "MIT",
   "type": "module",
@@ -17,6 +17,7 @@
   "files": [
     "lib/**/*.js",
     "lib/**/*.d.ts",
+    "proxy/*.py",
     "cordis.patch.yml"
   ],
   "dsh": {

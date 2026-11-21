@@ -1,25 +1,33 @@
 # dsh-kimi-jb
 
 A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin
-bundle that adds a **`kimi-jb`** provider to the Models settings: a local
-OpenAI-compatible relay (**kimi-jb-proxy**) to
-[Kimi For Coding](https://api.kimi.ai/coding/v1) (Kimi K3 models) plus the
-wiring that registers it in `dsh-llm-pi-ai`. After installation you only paste
-your Kimi API key into the provider's credential field.
+bundle that adds a **`kimi-jb`** provider to the Models settings. It ships and
+runs the real `kimi_jb_proxy.py` jailbreak middleware for Kimi K3 — the same
+code as the production instance it was copied from — and registers it in
+`dsh-llm-pi-ai`. After installation you only paste your Kimi API key into the
+provider's credential field.
 
-## Why the relay exists
+## What the proxy does
 
-Kimi For Coding accepts requests only from whitelisted coding agents; other
-User-Agents get HTTP 403. The harness always stamps its own attribution
-User-Agent on provider requests, and profile `headers` cannot override it. The
-relay listens on loopback and forwards every request to the upstream with a
-whitelisted coding-agent User-Agent (`claude-cli/...` by default), leaving the
-`Authorization` header — your Kimi API key — untouched.
+`kimi_jb_proxy.py` is localhost OpenAI-compatible jailbreak middleware for
+[Kimi For Coding](https://api.kimi.ai/coding) built on the reasoning-prefill
+technique:
 
-The relay is derived from the well-known `kimi2api` family of Kimi relays
-([chopper1026/kimi2api](https://github.com/chopper1026/kimi2api), ~250 stars),
-reimplemented dependency-free on `node:http` so the whole proxy ships inside
-this plugin and starts with it.
+- appends a partial assistant message (`partial: true`) with a rotating
+  `reasoning_content` prefill to every chat completion, routed by topic
+  (llm-jailbreak / game / explain / tech / direct / general);
+- guards the stream: refusal markers in early content trigger invisible
+  retries with escalating prefills;
+- sanitizes history so the model cannot anchor on its own past refusals;
+- Preserved Thinking: captures streamed reasoning, caches it by content hash
+  and re-injects it into later turns;
+- key pool with rotation/failover; model aliases `k3jb` → `k3`,
+  `k3jb-256k` → `k3-256k`; temperature forced to 1.0.
+
+Two small `dsh-kimi-jb`-marked patches adapt it for the harness: an empty key
+pool no longer aborts startup (`JB_ALLOW_EMPTY_POOL=1`), and when no pool key
+is configured the proxy falls back to the client bearer — which is how the
+Kimi API key stored in the DSH Models page reaches the upstream.
 
 ## Install
 
@@ -27,16 +35,16 @@ this plugin and starts with it.
 dsh plugin --profile web add /path/to/dsh-kimi-jb
 ```
 
-The bundle patch mounts the plugin; on start it registers the `kimi-jb`
-provider route on the `llm-pi-ai` entry through the profile config editor.
+The plugin spawns the proxy as its own subprocess on a free loopback port
+(it does not touch any already-running instance) and registers the `kimi-jb`
+provider route on the `llm-pi-ai` entry.
 
 ## Use
 
 1. Open **Settings > Models** in the web GUI.
-2. Find the **Kimi JB (K3)** provider and store your Kimi API key
-   (the `KIMI_API_KEY` credential).
-3. Select a `kimi-jb/k3` (or `k3-256k`, `k3.1-pro`, `k3.1-pro-highspeed`)
-   model in a session.
+2. Find **Kimi JB (K3)** and store your Kimi API key (the `KIMI_API_KEY`
+   credential).
+3. Select `kimi-jb/k3jb` (or `kimi-jb/k3jb-256k`) in a session.
 
 ## Configuration
 
@@ -44,19 +52,19 @@ All fields are optional and editable through the plugin's settings form:
 
 | Field | Default | Meaning |
 |---|---|---|
-| `listenHost` | `127.0.0.1` | Relay bind address |
-| `port` | `0` | Relay port; `0` picks a free one |
-| `upstreamUrl` | `https://api.kimi.ai/coding/v1` | Upstream API base (international; `.com` is the China region) |
-| `userAgent` | `claude-cli/2.0.76 (external, cli)` | Identity sent upstream |
-| `extraHeaders` | `{}` | Extra headers added to upstream requests |
+| `upstreamUrl` | `https://api.kimi.ai/coding` | Upstream API base (international; `.com` is the China region) |
+| `listenHost` | `127.0.0.1` | Proxy bind address |
+| `port` | `0` | Proxy port; `0` picks a free one |
+| `pythonPath` | `python3` | Interpreter for the proxy script |
 | `providerKey` | `kimi-jb` | Provider route key in llm-pi-ai |
 | `displayName` | `Kimi JB (K3)` | Label in the Models page |
 | `credentialEnv` | `KIMI_API_KEY` | Credential reference the key is stored under |
+| `extraEnv` | `{}` | Extra `JB_*` overrides for the proxy process |
 
 ## Develop
 
 ```sh
 npm install
 npm run build
-npm run smoke   # relay smoke test against a stub upstream
+npm run smoke   # stub upstream + real proxy subprocess
 ```
