@@ -6,7 +6,11 @@ export const DEFAULT_PROVIDER_KEY = 'kimi-jb'
 export const DEFAULT_DISPLAY_NAME = 'kimi-jb'
 export const DEFAULT_CREDENTIAL_ENV = 'KIMI_API_KEY'
 
-export const Config = z.object({
+// The explicit `z<PluginConfig>` annotation is required: without it tsc's
+// declaration emit cannot name the inferred schema type portably (TS2742,
+// because Schemastery's inferred types reference the transitive
+// @deepseek-ai/cosmokit package), and `pnpm build` fails.
+export const Config: z<PluginConfig> = z.object({
   // The "Base URL" in the settings page: where the user thinks the request goes.
   upstreamUrl: z.string().default(DEFAULT_UPSTREAM_URL),
   // Internal settings
